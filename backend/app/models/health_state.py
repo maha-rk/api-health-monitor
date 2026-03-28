@@ -1,7 +1,7 @@
 from enum import Enum
 
-class HealthState(str, Enum):
-    HEALTHY = "healthy"
-    DEGRADED = "degraded"
-    UNHEALTHY = "unhealthy"
-    RECOVERING = "recovering"
+class HealthState(Enum):
+    HEALTHY = "HEALTHY"
+    DEGRADED = "DEGRADED"
+    UNHEALTHY = "UNHEALTHY"
+    RECOVERING = "RECOVERING"

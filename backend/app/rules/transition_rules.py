@@ -1,5 +1,5 @@
-from backend.app.models.health_state import HealthState
-from backend.app.models.check_result import CheckResult
+from ..models.health_state import HealthState
+from ..models.check_result import CheckResult
 
 
 def determine_next_state(
@@ -9,7 +9,7 @@ def determine_next_state(
     failures = [r for r in recent_results if not r.success]
     successes = [r for r in recent_results if r.success]
 
-    # ✅ Recovery is a STATE-based transition, not count-based
+    # Recovery is a STATE-based transition, not count-based
     if current_state == HealthState.UNHEALTHY and recent_results[-1].success:
         return HealthState.RECOVERING
 

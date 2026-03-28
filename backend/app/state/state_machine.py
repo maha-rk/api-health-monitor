@@ -1,22 +1,60 @@
-from backend.app.models.health_state import HealthState
-from backend.app.models.check_result import CheckResult
-from backend.app.rules.transition_rules import determine_next_state
-
+from ..models.health_state import HealthState
+from ..models.check_result import CheckResult
+from .health_buffer import HealthBuffer
+from .severity import compute_severity
 
 class HealthStateMachine:
-    def __init__(self):
-        self.current_state = HealthState.HEALTHY
-        self.history: list[CheckResult] = []
+    """
+    Maintains health state for a single API/service.
+    Owns:
+      - rolling history of check results
+      - current health state
+      - derived severity score
+    """
+
+    def __init__(self) -> None:
+        self.current_state: HealthState = HealthState.HEALTHY
+        self.buffer = HealthBuffer(size=5)
+        self.severity: int = 0
 
     def record_result(self, result: CheckResult) -> HealthState:
-        self.history.append(result)
+        """
+        Record a new health check result and update state + severity.
 
-        # Only keep last 5 checks
-        recent_results = self.history[-5:]
+        This is the *only* entry point for mutating health state.
+        """
 
-        self.current_state = determine_next_state(
-            self.current_state,
-            recent_results,
-        )
+        # 1. Add result to rolling buffer
+        self.buffer.add(result)
+
+        failures = self.buffer.recent_failures()
+        consecutive_failures = self.buffer.consecutive_failures()
+        consecutive_successes = self.buffer.consecutive_successes()
+
+        prev_state = self.current_state
+
+        # 2. State transition rules
+        if prev_state == HealthState.HEALTHY:
+            if failures >= 1:
+                self.current_state = HealthState.DEGRADED
+
+        elif prev_state == HealthState.DEGRADED:
+            if consecutive_failures >= 2:
+                self.current_state = HealthState.UNHEALTHY
+            elif failures == 0:
+                self.current_state = HealthState.HEALTHY
+
+        elif prev_state == HealthState.UNHEALTHY:
+            if consecutive_successes >= 1:
+                self.current_state = HealthState.RECOVERING
+
+        elif prev_state == HealthState.RECOVERING:
+            if consecutive_successes >= 3:
+                self.current_state = HealthState.HEALTHY
+            elif consecutive_failures >= 1:
+                self.current_state = HealthState.DEGRADED
+
+        # 3. Derive severity from state + instability
+        self.severity = compute_severity(self.current_state, self.buffer)
 
         return self.current_state
