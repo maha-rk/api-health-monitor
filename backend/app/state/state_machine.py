@@ -2,6 +2,9 @@ from ..models.health_state import HealthState
 from ..models.check_result import CheckResult
 from .health_buffer import HealthBuffer
 from .severity import compute_severity
+from backend.app.incidents.incident_manager import IncidentManager
+
+incident_manager = IncidentManager()
 
 class HealthStateMachine:
     """
@@ -11,7 +14,6 @@ class HealthStateMachine:
       - current health state
       - derived severity score
     """
-
     def __init__(self) -> None:
         self.current_state: HealthState = HealthState.HEALTHY
         self.buffer = HealthBuffer(size=5)
@@ -20,11 +22,9 @@ class HealthStateMachine:
     def record_result(self, result: CheckResult) -> HealthState:
         """
         Record a new health check result and update state + severity.
-
         This is the *only* entry point for mutating health state.
         """
-
-        # 1. Add result to rolling buffer
+    # 1. Add result to rolling buffer
         self.buffer.add(result)
 
         failures = self.buffer.recent_failures()
@@ -33,7 +33,7 @@ class HealthStateMachine:
 
         prev_state = self.current_state
 
-        # 2. State transition rules
+    # 2. State transition rules
         if prev_state == HealthState.HEALTHY:
             if failures >= 1:
                 self.current_state = HealthState.DEGRADED
@@ -54,7 +54,16 @@ class HealthStateMachine:
             elif consecutive_failures >= 1:
                 self.current_state = HealthState.DEGRADED
 
-        # 3. Derive severity from state + instability
+        # 3. INCIDENT DETECTION (AFTER state change)
+        if prev_state != self.current_state:
+            incident_manager.record_incident(
+                from_state=prev_state.name,
+                to_state=self.current_state.name,
+                recent_results=[r.success for r in self.buffer.buffer],  
+                avg_latency_ms=None,                
+            )
+
+        # 4. Derive severity from state + instability
         self.severity = compute_severity(self.current_state, self.buffer)
 
         return self.current_state
