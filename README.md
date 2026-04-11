@@ -1,36 +1,75 @@
-# API Health Monitor
+<h1 align="center">API Health Monitor</h1>
 
-A full-stack observability system that tracks the health of APIs using a finite-state machine, generates AI-powered incident summaries, and visualises system severity as a real-time animated night sky.
+<p align="center">
+  A full-stack observability system that tracks API health using a finite-state machine,
+  generates AI-powered incident summaries, and visualises system severity as a live animated night sky.
+</p>
 
----
-
-## What It Does
-
-- Monitors multiple APIs by periodically running health checks (HTTP or simulated)
-- Models each API's health using a **finite-state machine** with four states: `HEALTHY → DEGRADED → UNHEALTHY → RECOVERING → HEALTHY`
-- Generates **incidents automatically** — only when state actually changes, not on every failure
-- Summarises each incident in plain English using **Claude AI**
-- Renders a **live canvas background** that shifts from blue-black (healthy) to red-black (critical) based on aggregate system severity
-- Auto-checks every 30 seconds with no manual intervention needed
+> 🚀 **Core idea:** Instead of reacting to individual failures, this system accumulates evidence over time using a finite‑state machine, generating incidents only when system health *meaningfully changes*. The result is fewer false alerts and incidents that actually explain *why* a service degraded or recovered.
 
 ---
 
-## Why a State Machine?
+## ❓ Why This Exists
 
-Most naive monitors alert on every failure. This creates noise — a single blip shouldn't page anyone.
+Most naive monitors alert on every failure. A single network blip shouldn't wake anyone up at 3am.
 
-The state machine introduces **hysteresis**: a service must fail consistently before being marked unhealthy, and must recover consistently before being marked healthy again. This means:
-
-- One failure → `DEGRADED` (warning, not critical)
-- Two consecutive failures from `DEGRADED` → `UNHEALTHY` (incident created)
-- One success from `UNHEALTHY` → `RECOVERING` (cautious)
-- Three consecutive successes from `RECOVERING` → `HEALTHY` (resolved)
-
-Incidents are only generated on **state transitions**, not on individual check results.
+This system uses a **finite-state machine with hysteresis** — a service must fail *consistently* before being declared unhealthy, and must recover *consistently* before being cleared. This eliminates noise and generates incidents only when the system's health genuinely changes.
 
 ---
 
-## How Incidents Are Generated
+## 🎥 Quick Demo (30 Seconds)
+
+1. Start backend and frontend.
+2. Open the dashboard.
+3. Wait ~30s to observe automatic health checks.
+4. Click “Run Health Check” repeatedly on any service to force failures.
+5. Observe:
+   - State transitions (HEALTHY → DEGRADED → UNHEALTHY)
+   - Incident history entries appearing
+   - Uptime percentage changing
+   - Background sky reacting to severity
+6. Allow the service to recover and observe MTTR (“Resolved in Xm Ys”).
+
+---
+
+## ⚙️ How the State Machine Works
+
+```
+HEALTHY ──(1 failure)──────────────► DEGRADED
+                                         │
+                              (2 consecutive failures)
+                                         │
+                                         ▼
+HEALTHY ◄──(3 consecutive successes)── RECOVERING ◄──(1 success)── UNHEALTHY
+```
+
+**Transition rules:**
+- `HEALTHY → DEGRADED` — 1 failure in rolling window
+- `DEGRADED → UNHEALTHY` — 2 consecutive failures
+- `DEGRADED → HEALTHY` — 0 failures in window
+- `UNHEALTHY → RECOVERING` — 1 success
+- `RECOVERING → HEALTHY` — 3 consecutive successes
+- `RECOVERING → DEGRADED` — 1 failure (relapse)
+
+Incidents are generated **only on state transitions** — not on individual check results.
+
+---
+
+## ✨ Features
+
+- **Finite-state machine** with hysteresis — signal vs noise separation
+- **Auto-polling every 30s** — checks all services in parallel, no manual intervention
+- **AI incident summaries** — Llama 3.3 via Groq generates one-sentence summaries with failure context and latency data
+- **Uptime % per service** — colour-coded green/yellow/red
+- **Live latency sparklines** — last 10 readings rendered as SVG, colour matches health state
+- **MTTR (Mean Time To Recovery)** — calculated on every resolution, shown as green badge
+- **Incident count in browser tab** — `(N) API Health Monitor`
+- **Real HTTP check** — GitHub API hit live, latency measured end-to-end
+- **Animated night sky canvas** — severity drives sky colour, tree sway, meteor frequency
+
+---
+
+## 🧠 How Incidents Are Generated
 
 ```
 health check result
@@ -40,109 +79,118 @@ HealthStateMachine.record_result()
 state transition detected?
       ↓ yes
 IncidentManager.record_incident()
+      ├── calculate MTTR if recovery
+      └── Groq/Llama generates 1-sentence summary
+            (includes: service name, failure count,
+             consecutive failures, avg latency, direction)
       ↓
-Claude AI generates 1-sentence summary
-      ↓
-Incident stored in memory, exposed via GET /incidents/
+Incident stored in memory → GET /incidents/
 ```
 
 ---
 
-## Project Structure
+## 🗂 Project Structure
 
 ```
 api-health-monitor/
 ├── backend/
 │   └── app/
 │       ├── api/
-│       │   ├── checks.py          # POST /check/ endpoint
-│       │   ├── incidents.py       # GET /incidents/ endpoint
+│       │   ├── checks.py          # POST /check/ — runs health checks, tracks uptime + latency history
+│       │   ├── incidents.py       # GET /incidents/ — returns incident log
 │       │   └── routes.py
 │       ├── incidents/
-│       │   ├── ai_client.py       # Claude AI summary generation
-│       │   ├── incident_manager.py
-│       │   └── incident_model.py
+│       │   ├── ai_client.py       # Groq/Llama AI summary generation
+│       │   ├── incident_manager.py # MTTR calculation + incident storage
+│       │   └── incident_model.py  # Pydantic model with mttr_seconds field
 │       ├── models/
-│       │   ├── check_result.py    # Pydantic model
+│       │   ├── check_result.py    # Pydantic v2 model
 │       │   └── health_state.py    # HealthState enum
 │       ├── state/
-│       │   ├── health_buffer.py   # Rolling window of results
-│       │   ├── severity.py        # Severity score calculation
-│       │   └── state_machine.py   # Core FSM logic
+│       │   ├── health_buffer.py   # Rolling deque of check results
+│       │   ├── severity.py        # 0-10 severity score
+│       │   └── state_machine.py   # Core FSM — single entry point for state mutation
 │       └── main.py
-└── frontend/
-    └── app/
-        └── page.tsx               # Dashboard UI + canvas animation
+├── frontend/
+│   └── app/
+│       └── page.tsx               # Dashboard + canvas animation + sparklines
+└── backend/app/tests/
+    └── test_state_machine.py      # 11 deterministic FSM transition tests
 ```
 
 ---
 
-## How to Run
+## ▶️ How to Run
 
 ### Prerequisites
 - Python 3.11+
 - Node.js 18+
-- An Anthropic API key
+- A Groq API key (free at [console.groq.com](https://console.groq.com))
 
-### Backend
+### 1. Clone and configure
 
 ```bash
-# From project root
-cd ~/Desktop/api-health-monitor
-
-# Set your API key
-export ANTHROPIC_API_KEY=your_key_here
-
-# Install dependencies
-pip install fastapi uvicorn pydantic httpx anthropic --break-system-packages
-
-# Start the server
-python3 -m uvicorn backend.app.main:app --reload --port 8000
+git clone https://github.com/yourusername/api-health-monitor
+cd api-health-monitor
 ```
 
-### Frontend
+Create `backend/.env`:
+```
+GROQ_API_KEY=gsk_your_key_here
+```
+
+### 2. Backend
+
+```bash
+python3 -m pip install fastapi uvicorn pydantic httpx groq python-dotenv
+python3 -m uvicorn backend.app.main:app --port 8000
+```
+
+### 3. Frontend
 
 ```bash
 cd frontend
 npm install
 npm run dev
-# Open http://localhost:3001
+# Open http://localhost:3000 (or 3001 if 3000 is in use)
 ```
 
 ---
 
-## How to Test
+## ✅ How to Test
 
 ```bash
-# From project root
-pip install pytest --break-system-packages
-pytest backend/app/tests/test_state_machine.py -v
+python3 -m pip install pytest
+python3 -m pytest backend/app/tests/test_state_machine.py -v
 ```
 
 Expected output:
 ```
-test_initial_state_is_healthy                          PASSED
-test_healthy_to_degraded_on_first_failure              PASSED
-test_healthy_stays_healthy_on_success                  PASSED
-test_degraded_to_unhealthy_on_two_consecutive_failures PASSED
-test_degraded_recovers_to_healthy_when_no_failures     PASSED
-test_unhealthy_to_recovering_on_one_success            PASSED
+test_initial_state_is_healthy                             PASSED
+test_healthy_stays_healthy_on_success                     PASSED
+test_healthy_to_degraded_on_first_failure                 PASSED
+test_degraded_to_unhealthy_on_two_consecutive_failures    PASSED
+test_degraded_recovers_to_healthy_when_no_failures        PASSED
+test_unhealthy_to_recovering_on_one_success               PASSED
 test_recovering_to_healthy_on_three_consecutive_successes PASSED
-test_recovering_falls_back_to_degraded_on_failure      PASSED
-test_severity_is_zero_when_healthy                     PASSED
-test_severity_increases_with_failures                  PASSED
-test_full_cycle_healthy_to_unhealthy_to_healthy        PASSED
+test_recovering_falls_back_to_degraded_on_failure         PASSED
+test_severity_is_zero_when_healthy                        PASSED
+test_severity_increases_with_failures                     PASSED
+test_full_cycle_healthy_to_unhealthy_to_healthy           PASSED
+
+11 passed in 0.05s
 ```
 
 ---
 
-## API Reference
+## 📡 API Reference
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/` | Health check |
+| `GET` | `/` | Liveness check |
 | `POST` | `/check/` | Run a health check for an API |
 | `GET` | `/incidents/` | List all recorded incidents |
+| `GET` | `/check/stats` | Uptime % and latency history per API |
 
 ### POST /check/ — Request
 ```json
@@ -157,8 +205,24 @@ test_full_cycle_healthy_to_unhealthy_to_healthy        PASSED
   "latency_ms": 142,
   "status_code": 200,
   "state": "HEALTHY",
-  "severity": 0
+  "severity": 0,
+  "uptime_pct": 94.3,
+  "latency_history": [142, 138, 201, 119, 155]
 }
+```
+
+### GET /incidents/ — Response
+```json
+[
+  {
+    "timestamp": "2026-04-11T14:27:22Z",
+    "api_id": "2",
+    "from_state": "DEGRADED",
+    "to_state": "UNHEALTHY",
+    "summary": "Payments Service degraded to UNHEALTHY after 2 consecutive failures.",
+    "mttr_seconds": 61.5
+  }
+]
 ```
 
 ---
@@ -169,7 +233,29 @@ test_full_cycle_healthy_to_unhealthy_to_healthy        PASSED
 |-------|-----------|
 | Backend | Python, FastAPI, Pydantic v2 |
 | State machine | Pure Python, custom FSM |
-| AI summaries | Anthropic Claude (Haiku) |
-| Frontend | Next.js, TypeScript, Tailwind CSS |
+| AI summaries | Llama 3.3 70B via Groq (free tier) |
+| Frontend | Next.js 16, TypeScript, Tailwind CSS |
 | Animation | HTML5 Canvas, requestAnimationFrame |
-| HTTP checks | httpx (async) |
+| HTTP checks | httpx (async) with timeout handling |
+| Testing | pytest with unittest.mock |
+
+---
+
+## ⚠️ Known Limitations
+
+- Incidents and metrics are stored in memory and reset on restart.
+- Only one real external API (GitHub) is checked; others are simulated for reliability.
+- No authentication or persistence layer — intentionally excluded to keep focus on observability logic.
+
+---
+
+## 🧩 Design Decisions
+
+**Why a state machine instead of threshold alerts?**
+Threshold alerts fire on every breach. A state machine accumulates evidence before changing state, which means fewer false positives and incidents that actually mean something.
+
+**Why in-memory storage?**
+Simplicity. The architecture is deliberately minimal — adding a database would obscure the core ideas without adding anything meaningful for a monitoring prototype. The state machine logic, incident detection, and AI integration are the interesting parts.
+
+**Why Groq instead of a hosted LLM API?**
+Free tier with no credit card required, fast inference, and Llama 3.3 70B produces summaries that are specific and useful. The prompt includes failure count, consecutive failures, latency, and service name so output is always contextually accurate.
