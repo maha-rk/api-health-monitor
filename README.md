@@ -32,6 +32,43 @@ This system uses a **finite-state machine with hysteresis** — a service must f
 
 ---
 
+## 📸 Screenshots
+
+### ✅ Healthy system
+Calm baseline when all services are operating normally.
+
+![Healthy dashboard](screenshots/dashboard-healthy.png)
+
+---
+
+### ⚠️ Degraded state with active incident
+Partial system degradation with recovery in progress.
+
+![Degraded dashboard](screenshots/dashboard-degraded.png)
+
+---
+
+### 📜 Incident history with state transitions
+Incidents generated only on meaningful state changes.
+
+![Incident history](screenshots/incident-history.png)
+
+---
+
+### ⏱ Recovery with MTTR calculated
+Resolved incident showing Mean Time To Recovery.
+
+![MTTR recovery](screenshots/mttr-recovery.png)
+
+---
+
+### 📈 Uptime and latency trends
+Cumulative uptime percentage and latency history tracked over time.
+
+![Uptime and latency](screenshots/uptime-latency.png)
+
+---
+
 ## ⚙️ How the State Machine Works
 
 ```
@@ -86,6 +123,19 @@ IncidentManager.record_incident()
       ↓
 Incident stored in memory → GET /incidents/
 ```
+
+---
+
+
+## 🏛️ Architecture Overview
+
+The system is split into three clear layers:
+
+- **Health evaluation** — A pure Python finite‑state machine processes health check results and determines service state.
+- **Incident detection** — Incidents are generated only on state transitions, with MTTR calculated on recovery.
+- **Observability UI** — A Next.js dashboard visualises state, trends, and incidents, with an animated canvas driven by aggregate system severity.
+
+All backend logic is deterministic and test‑covered; the frontend is a pure consumer of backend state.
 
 ---
 
@@ -227,7 +277,7 @@ test_full_cycle_healthy_to_unhealthy_to_healthy           PASSED
 
 ---
 
-## Tech Stack
+## 🧰 Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
