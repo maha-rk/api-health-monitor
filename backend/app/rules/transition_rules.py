@@ -6,6 +6,12 @@ def determine_next_state(
     current_state: HealthState,
     recent_results: list[CheckResult],
 ) -> HealthState:
+    """
+    Determine the next health state based on recent check results.
+
+    Rules favor early degradation but conservative recovery
+    to avoid alert flapping from transient failures.
+    """
     failures = [r for r in recent_results if not r.success]
     successes = [r for r in recent_results if r.success]
 
@@ -13,6 +19,9 @@ def determine_next_state(
     if current_state == HealthState.UNHEALTHY and recent_results[-1].success:
         return HealthState.RECOVERING
 
+    # Threshold-based transitions:
+    # - Multiple consecutive failures escalate severity
+    # - Recovery requires sustained success to prevent flapping
     if len(failures) >= 5:
         return HealthState.UNHEALTHY
 
