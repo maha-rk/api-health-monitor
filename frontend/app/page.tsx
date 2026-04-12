@@ -472,8 +472,8 @@ export default function Dashboard() {
     setLoadingId(apiId);
     try {
       const controller = new AbortController();
-      // Safety timeout — never leave button stuck longer than 8s
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      // Safety timeout — never leave button stuck longer than 20s
+      const timeout = setTimeout(() => controller.abort(), 20000);
       const res = await fetch("http://localhost:8000/check/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
