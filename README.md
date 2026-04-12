@@ -30,6 +30,9 @@ This system uses a **finite-state machine with hysteresis** — a service must f
    - Background sky reacting to severity
 6. Allow the service to recover and observe MTTR (“Resolved in Xm Ys”).
 
+💡 Tip: The simulated services may need multiple clicks to degrade —
+this is intentional to demonstrate hysteresis.
+
 [▶ Watch demo video](screenshots/demo.mp4)
 
 ---
@@ -151,19 +154,6 @@ Incident stored in memory → GET /incidents/
 
 ---
 
-
-## 🏛️ Architecture Overview
-
-The system is split into three clear layers:
-
-- **Health evaluation** — A pure Python finite‑state machine processes health check results and determines service state.
-- **Incident detection** — Incidents are generated only on state transitions, with MTTR calculated on recovery.
-- **Observability UI** — A Next.js dashboard visualises state, trends, and incidents, with an animated canvas driven by aggregate system severity.
-
-All backend logic is deterministic and test‑covered; the frontend is a pure consumer of backend state.
-
----
-
 ## 🗂 Project Structure
 
 ```
@@ -216,7 +206,12 @@ GROQ_API_KEY=gsk_your_key_here
 
 ### 2. Backend
 
+> ⚠️ **Important:** Run the backend from the project root directory  
+> (the folder that contains both `backend/` and `frontend/`).
+
 ```bash
+cd api-health-monitor
+
 python3 -m pip install fastapi uvicorn pydantic httpx groq python-dotenv
 python3 -m uvicorn backend.app.main:app --port 8000
 ```
