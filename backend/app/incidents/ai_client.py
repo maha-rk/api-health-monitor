@@ -1,20 +1,21 @@
 import os
-from groq import Groq
-
-client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+from typing import List, Optional
 
 
 def generate_incident_summary(
     from_state: str,
     to_state: str,
-    recent_results: list[bool],
-    avg_latency_ms: float | None = None,
-    api_name: str | None = None,
+    recent_results: List[bool],
+    avg_latency_ms: Optional[float] = None,
+    api_name: Optional[str] = None,
 ) -> str:
     """
-    Generate a concise, context-aware incident summary using Groq (free tier).
-    Keeps output to 1 sentence maximum.
+    Generate a concise, context-aware incident summary.
+
+    This function must NEVER raise or block.
+    If the LLM is unavailable, a deterministic fallback is returned.
     """
+
     failure_count = sum(1 for r in recent_results if not r)
     success_count = len(recent_results) - failure_count
     total = len(recent_results)
@@ -26,33 +27,47 @@ def generate_incident_summary(
         else:
             break
 
-    degrading = to_state in ("DEGRADED", "UNHEALTHY")
-    service_str = f"'{api_name}'" if api_name else "the service"
-    latency_str = f"{int(avg_latency_ms)}ms" if avg_latency_ms else "unknown"
+    service = api_name or "Service"
+    latency_str = f"{int(avg_latency_ms)}ms" if avg_latency_ms is not None else "unknown latency"
 
-    if degrading:
-        direction = f"degrading from {from_state} to {to_state}"
-    else:
-        direction = f"recovering from {from_state} to {to_state}"
+    direction = (
+        f"degrading from {from_state} to {to_state}"
+        if to_state in ("DEGRADED", "UNHEALTHY")
+        else f"recovering from {from_state} to {to_state}"
+    )
 
-    prompt = f"""You are a terse site reliability engineer writing incident notes.
+    try:
+        from groq import Groq
 
-A health state transition just occurred for {service_str}: {direction}.
+        api_key = os.environ.get("GROQ_API_KEY")
+        if not api_key:
+            raise RuntimeError("GROQ_API_KEY not set")
+
+        client = Groq(api_key=api_key)
+
+        prompt = f"""You are a terse site reliability engineer writing incident notes.
+
+A health state transition just occurred for '{service}', {direction}.
 
 Context:
 - Recent checks: {failure_count} failure(s) and {success_count} success(es) out of {total}
 - Consecutive failures at end of window: {consecutive_failures}
 - Average latency: {latency_str}
 
-Write ONE sentence (max 20 words) summarising what happened.
-Be specific. Do not say "the system". Use active, direct language.
-Do not start with "I". Return only the sentence, nothing else."""
+Write ONE sentence (max 20 words).
+Be specific. Do not say "the system". Use direct, active language.
+Return ONLY the sentence.
+"""
 
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=60,
-        temperature=0.3,
-    )
+        response = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=60,
+            temperature=0.3,
+        )
 
-    return response.choices[0].message.content.strip()
+        return response.choices[0].message.content.strip()
+
+    except Exception:
+        latency_note = f", avg latency {int(avg_latency_ms)}ms" if avg_latency_ms is not None else ""
+        return f"{service} transitioned {from_state} → {to_state}. {failure_count} recent failure(s){latency_note}."
