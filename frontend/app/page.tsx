@@ -409,15 +409,14 @@ export default function Dashboard() {
 
   // ── fetch incidents from backend ──────────────────────────────────────────
   const fetchIncidents = useCallback(() => {
-    fetch("http://localhost:8000/incidents/")
+    fetch("http://127.0.0.1:8000/incidents/")
       .then((res) => {
         if (!res.ok) throw new Error("Failed to fetch incidents");
         return res.json();
       })
       .then((data) => setIncidents(data))
       .catch((err) => {
-        console.error("Incident fetch error:", err);
-        setIncidents([]);
+        console.warn("Incident fetch failed (backend busy?)", err)
       });
   }, []);
 
@@ -428,62 +427,64 @@ export default function Dashboard() {
   const [isPolling, setIsPolling] = useState(false);
 
   useEffect(() => {
-    const checkOne = async (apiId: number) => {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
-        const res = await fetch("http://localhost:8000/check/", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ api_id: apiId.toString() }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
-        if (res.ok) {
-          const data = await res.json();
-          setApis(prev =>
-            prev.map(a =>
-              a.id === apiId
-                ? { ...a, state: data.state as HealthState, latency: data.latency_ms ?? null, uptime: data.uptime_pct ?? a.uptime, history: data.latency_history ?? a.history }
-                : a
-            )
-          );
-        }
-      } catch {
-        // silently skip — network error or timeout
-      }
-    };
+    let alive = true;
 
     const poll = async () => {
       setIsPolling(true);
-      // Run all checks in parallel — don't let one slow check block others
-      await Promise.all(initialApis.map(api => checkOne(api.id)));
-      await fetchIncidents();
-      setIsPolling(false);
+
+      const results = await Promise.allSettled(
+        initialApis.map(api =>
+          fetch("http://127.0.0.1:8000/check/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ api_id: api.id.toString() }),
+          })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => {
+              if (!data) return;
+              setApis(prev =>
+                prev.map(a =>
+                  a.id === api.id
+                    ? {
+                        ...a,
+                        state: data.state as HealthState,
+                        latency: data.latency_ms ?? null,
+                        uptime: data.uptime_pct ?? a.uptime,
+                        history: data.latency_history ?? a.history,
+                      }
+                    : a
+                )
+              );
+            })
+        )
+      );
+
+      if (alive) {
+        fetchIncidents(); // ALWAYS refresh incidents
+        setIsPolling(false);
+      }
     };
 
     poll();
     const id = setInterval(poll, 30000);
-    return () => clearInterval(id);
-  }, [fetchIncidents]);
+
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []); // EMPTY dependency array
 
   // ── run health check against backend ─────────────────────────────────────
   const runCheck = useCallback(async (apiId: number) => {
     setLoadingId(apiId);
     try {
-      const controller = new AbortController();
-      // Safety timeout — never leave button stuck longer than 20s
-      const timeout = setTimeout(() => controller.abort(), 20000);
-      const res = await fetch("http://localhost:8000/check/", {
+      const res = await fetch("http://127.0.0.1:8000/check/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ api_id: apiId.toString() }),
-        signal: controller.signal,
       });
-      clearTimeout(timeout);
       if (!res.ok) throw new Error("Check failed");
       const data = await res.json();
-
       setApis(prev =>
         prev.map(a =>
           a.id === apiId
@@ -491,10 +492,9 @@ export default function Dashboard() {
             : a
         )
       );
-
       fetchIncidents();
     } catch (err) {
-      console.error("Health check error:", err);
+      console.warn("Health check skipped (backend unavailable)", err);
     } finally {
       setLoadingId(null);
     }
