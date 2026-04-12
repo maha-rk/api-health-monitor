@@ -30,6 +30,31 @@ This system uses a **finite-state machine with hysteresis** — a service must f
    - Background sky reacting to severity
 6. Allow the service to recover and observe MTTR (“Resolved in Xm Ys”).
 
+[▶ Watch demo video](screenshots/demo.mp4)
+
+---
+
+## 🧩 Architecture Overview
+
+The system is organized into three intentionally simple layers, each with a single responsibility:
+
+**1. Health Evaluation (Backend, State Layer)**  
+A pure Python finite‑state machine processes raw health check results and determines the current service state (`HEALTHY`, `DEGRADED`, `UNHEALTHY`, `RECOVERING`).  
+State transitions prioritize early degradation but conservative recovery to avoid alert flapping from transient failures.
+
+**2. Incident Detection (Backend, Event Layer)**  
+Incidents are generated **only when a service changes state**, not on individual check failures.  
+This significantly reduces noise and allows meaningful metrics like **MTTR (Mean Time To Recovery)** to be calculated reliably on recovery.
+
+**3. Observability UI (Frontend)**  
+A Next.js dashboard consumes backend state and visualizes:
+- service health and uptime
+- latency trends (sparklines)
+- incident history and recovery times  
+An animated canvas reflects aggregate system severity, providing intuitive, at‑a‑glance situational awareness.
+
+The frontend is a pure consumer of backend state; all health logic and decision‑making lives server‑side.
+
 ---
 
 ## 📸 Screenshots
@@ -309,3 +334,13 @@ Simplicity. The architecture is deliberately minimal — adding a database would
 
 **Why Groq instead of a hosted LLM API?**
 Free tier with no credit card required, fast inference, and Llama 3.3 70B produces summaries that are specific and useful. The prompt includes failure count, consecutive failures, latency, and service name so output is always contextually accurate.
+
+---
+
+## 💡 What I Learned
+
+- How to model noisy real‑world signals using a finite‑state machine with hysteresis instead of reacting to individual events.
+- Why incidents should be generated on **state transitions**, not raw failures, to avoid alert fatigue.
+- How uptime and MTTR provide more meaningful reliability insight than instantaneous metrics.
+- The importance of defensive error handling in polling systems so background failures never halt core functionality.
+- How to integrate AI meaningfully by generating contextual explanations, not predictions.
